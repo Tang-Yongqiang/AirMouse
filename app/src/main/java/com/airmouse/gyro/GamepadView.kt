@@ -104,6 +104,9 @@ class GamepadView @JvmOverloads constructor(
         var baseH = 0f
         var baseCx = 0f         // 默认圆心（组内缩放时按「相对组心的距离」等比放大）
         var baseCy = 0f
+        var click = false       // 摇杆「按住不动」当 L3/R3 用的状态
+        var downX = 0f          // 落点（判断这 500ms 有没有动）
+        var downY = 0f
     }
 
     private val controls = ArrayList<Control>()
@@ -112,6 +115,12 @@ class GamepadView @JvmOverloads constructor(
     // 右摇杆换成了触摸板：手指落下去的地方就是摇杆中心，往哪儿滑就往哪儿拨
     private var touchpad = Control(Kind.PAD)
     private var emitPending = false
+
+    // 手柄上没有单独的 L3/R3 键，就用「摇杆按下去 500ms 内没位移」当按下：    // 一动就取消（那是拨摇杆），松手才松开。计时器只在落点附近有效，
+    // 这样半屏随便按都不会误触发。
+    private var clickDelayMs = 500L   // 「按住不动多久算 L3/R3」，设置里可调（快 300 / 标准 500 / 慢 800）
+    private var clickRunnable: Runnable? = null
+    private var clickTarget: Control? = null
 
     // ---------- 布局（可编辑、可存档） ----------
 
@@ -124,6 +133,19 @@ class GamepadView @JvmOverloads constructor(
 
     /** 编辑模式里松手 / 退出编辑时回调，把最新布局交出去（由 Activity 存进 Prefs） */
     var onLayoutChanged: ((String) -> Unit)? = null
+
+    /** 摇杆「按住不动」判定成 L3/R3 时回调一次（界面据此震一下） */
+    var onStickClick: ((right: Boolean) -> Unit)? = null
+
+    /** 任何按键/扳机/十字键按下时回调一次（界面据此震一下，可关） */
+    var onButtonPress: (() -> Unit)? = null
+    /** 手指落到手柄层（非编辑态）的任何按下：用来收起顶部胶囊 */
+    var onAnyTouch: (() -> Unit)? = null
+
+    /** 设置里调「L3/R3 判定」时长用 */
+    fun setClickDelay(ms: Int) {
+        clickDelayMs = ms.toLong().coerceIn(150L, 2000L)
+    }
 
     /** 调试用：把每次 emit 的摇杆值打到 logcat（--ez padsim 验证跟手时开） */
     var debugEmit = false
@@ -160,10 +182,28 @@ class GamepadView @JvmOverloads constructor(
         isFakeBoldText = true
     }
     private val accent = 0xFF1B8FA8.toInt()
-    private val idleFill = 0x22FFFFFF
-    private val idleStroke = 0x59FFFFFF
+
+    /**
+     * 浅色 / 深色。手柄层原来是一套写死的深色，游戏里不刺眼；但白天在亮环境里看也费劲，
+     * 所以跟着「外观」走：深色用半透明白描边，浅色换成半透明黑，底下的窗口底色也一起换。
+     */
+    var light = false
+        set(v) {
+            if (field == v) return
+            field = v
+            invalidate()
+        }
+
+    private val idleFill: Int get() = if (light) 0x14000000 else 0x22FFFFFF
+    private val idleStroke: Int get() = if (light) 0x59000000 else 0x59FFFFFF
     private val hotFill = 0x551B8FA8
     private val hotStroke = 0xCC1B8FA8.toInt()
+    // 十字键箭头 / 按键文字 / 分组名
+    private val inkColor: Int get() = if (light) 0xCC1A1A1A.toInt() else 0xCCFFFFFF.toInt()
+    private val inkSoft: Int get() = if (light) 0x991A1A1A.toInt() else 0x99FFFFFF.toInt()
+    private val dividerColor: Int get() = if (light) 0x1A000000 else 0x1AFFFFFF
+    private val gridColor: Int get() = if (light) 0x14000000 else 0x14FFFFFF
+    private val dashColor: Int get() = if (light) 0x66000000 else 0x66FFFFFF
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
 
@@ -798,7 +838,7 @@ class GamepadView @JvmOverloads constructor(
         }
 
         // 左右各半：中间一条很淡的分割线，告诉手指「这边是左摇杆，那边是视角」
-        stroke.color = 0x1AFFFFFF
+        stroke.color = dividerColor
         stroke.strokeWidth = dp(1f)
         canvas.drawLine(viewW / 2f, dp(8f), viewW / 2f, viewH - dp(8f), stroke)
         stroke.strokeWidth = dp(1.4f)
@@ -831,7 +871,7 @@ class GamepadView @JvmOverloads constructor(
         // 网格：短边 20 等分，方格是正方形；原点在屏幕中线（和左右分界线重合）
         val step = gridStep()
         if (step > 0f) {
-            stroke.color = 0x14FFFFFF
+            stroke.color = gridColor
             stroke.strokeWidth = dp(1f)
             val ox = gridOriginX()
             val oy = gridOriginY()
@@ -863,7 +903,7 @@ class GamepadView @JvmOverloads constructor(
             if (c.key.isEmpty()) continue
             if (c.kind == Kind.STICK || c.kind == Kind.PAD) continue
             val sel = if (c.group.isEmpty()) c === selected else selected?.group == c.group
-            dash.color = if (sel) accent else 0x66FFFFFF
+            dash.color = if (sel) accent else dashColor
             dash.strokeWidth = dp(if (sel) 2.4f else 1.2f)
             // 触摸板的可点区域是整个方块，所以虚线框画方框；其余圆形控件画圆
             if (c.round && c.kind != Kind.PAD) {
@@ -873,7 +913,7 @@ class GamepadView @JvmOverloads constructor(
             }
 
             if (c.group.isEmpty()) {
-                text.color = if (sel) accent else 0x99FFFFFF.toInt()
+                text.color = if (sel) accent else inkSoft
                 val ty = (c.rect.top - dp(4f)).coerceAtLeast(dp(13f))
                 canvas.drawText(c.key, c.rect.centerX(), ty, text)
             } else if (named.add(c.group)) {
@@ -883,12 +923,12 @@ class GamepadView @JvmOverloads constructor(
                     if (g.group != c.group) continue
                     if (first) { box.set(g.rect); first = false } else box.union(g.rect)
                 }
-                text.color = if (sel) accent else 0x99FFFFFF.toInt()
+                text.color = if (sel) accent else inkSoft
                 val ty = (box.top - dp(4f)).coerceAtLeast(dp(13f))
                 canvas.drawText(c.group, box.centerX(), ty, text)
             }
         }
-        text.color = 0xCCFFFFFF.toInt()
+        text.color = inkColor
         text.textSize = dp(12f)
         canvas.drawText("拖动摆放 · 点一下用下方滑条调大小", viewW / 2f, dp(20f), text)
     }
@@ -898,7 +938,7 @@ class GamepadView @JvmOverloads constructor(
      * 左右两个摇杆画法一样，区别只有死区和手感曲线（见 updateStick）。
      */
     private fun drawStick(canvas: Canvas, c: Control) {
-        fill.color = 0x22FFFFFF
+        fill.color = idleFill
         canvas.drawCircle(c.cx, c.cy, c.r, fill)
         stroke.color = if (feedback > 0f) withAlpha(accent, (60 + 195 * feedback).toInt()) else idleStroke
         canvas.drawCircle(c.cx, c.cy, c.r, stroke)
@@ -910,6 +950,14 @@ class GamepadView @JvmOverloads constructor(
         canvas.drawCircle(kx, ky, c.r * 0.42f, fill)
         stroke.color = hotStroke
         canvas.drawCircle(kx, ky, c.r * 0.42f, stroke)
+
+        // 「按住不动」触发了 L3/R3：中间打个字，手指挡着也能从边缘瞄到
+        if (c.click) {
+            text.textSize = c.r * 0.30f
+            text.color = accent
+            canvas.drawText(if (c.kind == Kind.PAD) "R3" else "L3",
+                c.cx, c.cy + text.textSize * 0.36f, text)
+        }
     }
 
     /**
@@ -954,7 +1002,7 @@ class GamepadView @JvmOverloads constructor(
         // 四个方向箭头（字号按一条臂的宽度收着，别糊到中心去）
         text.textSize = min(up.rect.width(), left.rect.height()) * 0.38f
         for (c in members) {
-            text.color = if (c.pressed) Color.WHITE else 0xCCFFFFFF.toInt()
+            text.color = if (c.pressed) Color.WHITE else inkColor
             canvas.drawText(c.label, c.rect.centerX(),
                 c.rect.centerY() + text.textSize * 0.36f, text)
         }
@@ -981,7 +1029,7 @@ class GamepadView @JvmOverloads constructor(
             canvas.drawRoundRect(c.rect, rad, rad, fill)
             canvas.drawRoundRect(c.rect, rad, rad, stroke)
         }
-        text.color = if (pressed) Color.WHITE else 0xCCFFFFFF.toInt()
+        text.color = if (pressed) Color.WHITE else inkColor
         text.textSize = if (rr > 0f) c.r * 0.72f else min(c.rect.width(), c.rect.height()) * 0.42f
         val ty = if (rr > 0f) c.cy + text.textSize * 0.36f else c.rect.centerY() + text.textSize * 0.36f
         val tx = if (rr > 0f) c.cx else c.rect.centerX()
@@ -1000,7 +1048,7 @@ class GamepadView @JvmOverloads constructor(
         }
         stroke.color = if (c.pressed) hotStroke else idleStroke
         canvas.drawRoundRect(c.rect, rad, rad, stroke)
-        text.color = 0xCCFFFFFF.toInt()
+        text.color = inkColor
         text.textSize = c.rect.width() * 0.42f
         canvas.drawText(c.label, c.rect.centerX(), c.rect.centerY() + text.textSize * 0.36f, text)
     }
@@ -1014,6 +1062,8 @@ class GamepadView @JvmOverloads constructor(
         if (editMode) return editTouch(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                // 只要手落到手柄层上，就把顶部胶囊收起来（和点空白处收起一个意思）
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) onAnyTouch?.invoke()
                 val i = e.actionIndex
                 grab(e.getX(i), e.getY(i), e.getPointerId(i))
             }
@@ -1025,7 +1075,7 @@ class GamepadView @JvmOverloads constructor(
                         updateStick(c, e.getX(i), e.getY(i))
                     } else if (c.kind == Kind.TRIGGER) {
                         // 扳机是「按下就到底」，滑动不再改它（滑出去也不会误松）
-                        if (!c.pressed) { c.pressed = true; c.value = 1f; emit() }
+                        if (!c.pressed) { c.pressed = true; c.value = 1f; onButtonPress?.invoke(); emit() }
                     }
                 }
             }
@@ -1037,6 +1087,8 @@ class GamepadView @JvmOverloads constructor(
                     c.pointerId = -1
                     if (c.kind == Kind.STICK || c.kind == Kind.PAD) {
                         c.nx = 0f; c.ny = 0f
+                        c.click = false
+                        cancelStickClick()
                         // 松手回到布局位置：摇杆中心可能跟着手指飘走过
                         c.cx = c.rect.centerX(); c.cy = c.rect.centerY()
                     } else if (c.kind == Kind.TRIGGER) {
@@ -1053,6 +1105,33 @@ class GamepadView @JvmOverloads constructor(
     }
 
     private fun owner(id: Int): Control? = controls.firstOrNull { it.pointerId == id }
+
+    /**
+     * 开始计「按住不动」的 500ms。超时就当成按下了 L3/R3；
+     * 中途手指一动（超过一点容差）就取消 —— 那是要拨摇杆，不是要点按钮。
+     */
+    private fun scheduleStickClick(c: Control) {
+        cancelStickClick()
+        clickTarget = c
+        val r = Runnable {
+            clickRunnable = null
+            val t = clickTarget ?: return@Runnable
+            if (t.pointerId < 0) return@Runnable
+            t.click = true
+            // 震一下告诉用户「按到了」，免得以为没反应
+            onStickClick?.invoke(t.kind == Kind.PAD)
+            emit()
+            invalidate()
+        }
+        clickRunnable = r
+        postDelayed(r, clickDelayMs)
+    }
+
+    private fun cancelStickClick() {
+        clickRunnable?.let { removeCallbacks(it) }
+        clickRunnable = null
+        clickTarget = null
+    }
 
     /**
      * 十字键的命中判定：在整块十字范围内，按「相对中心的主方向」取一条臂。
@@ -1097,20 +1176,31 @@ class GamepadView @JvmOverloads constructor(
             c.nx = 0f
             c.ny = 0f
             c.pressed = true
+            c.click = false
+            c.downX = x
+            c.downY = y
+            scheduleStickClick(c)
             emit()
         } else if (c.kind == Kind.TRIGGER) {
             // 手机上按扳机就是「按下去」：一碰就到底，松手回 0。
             // 以前按手指在条上的高度算模拟量，手指落在条的下半截就几乎没输出，点了像没反应。
             c.pressed = true
             c.value = 1f
+            onButtonPress?.invoke()
             emit()
         } else {
             c.pressed = true
+            onButtonPress?.invoke()
             emit()
         }
     }
 
     private fun updateStick(c: Control, x: Float, y: Float) {
+        // 手指动了就不是「按一下 L3/R3」，取消那个 500ms 计时
+        if (clickTarget === c && clickRunnable != null &&
+            hypot(x - c.downX, y - c.downY) > maxOf(dp(14f), c.r * 0.18f)) {
+            cancelStickClick()
+        }
         // 摇杆中心跟着手指走：推出去超过一个半径之后，基准点顺着手指方向挪，
         // 摇杆帽就被「钉」在圈边上（一直是拨到底），既能一直推着跑，往回拉又能立刻反向 ——
         // 固定中心的摇杆滑到边就没法再往前，手指还会顶出圈外。
@@ -1150,6 +1240,9 @@ class GamepadView @JvmOverloads constructor(
     private fun emit() {
         var buttons = 0
         for (c in controls) if (c.kind == Kind.BUTTON && c.pressed) buttons = buttons or c.bit
+        // 摇杆按住不动 = L3/R3（手柄上没有单独这两颗键，只能这么给）
+        if (lstick.click) buttons = buttons or BTN_LS
+        if (touchpad.click) buttons = buttons or BTN_RS
         val lt = (triggerValue("LT") * 255).toInt()
         val rt = (triggerValue("RT") * 255).toInt()
         if (debugEmit) {
@@ -1173,12 +1266,14 @@ class GamepadView @JvmOverloads constructor(
 
     /** 松手/退出时把状态清零，别让电脑端卡在「一直按着 A」 */
     fun reset() {
+        cancelStickClick()
         for (c in controls) {
             c.pointerId = -1
             c.pressed = false
             c.value = 0f
             c.nx = 0f
             c.ny = 0f
+            c.click = false
             if (c.kind == Kind.PAD || c.kind == Kind.STICK) { c.cx = c.rect.centerX(); c.cy = c.rect.centerY() }
         }
         emit()
@@ -1193,6 +1288,16 @@ class GamepadView @JvmOverloads constructor(
 
     /** 调试用：网格步长 */
     fun gridStepForDebug(): Float = gridStep()
+
+    /** 调试用：这个点会不会先被按钮/扳机/十字键吃掉（摇杆是整半屏，优先级最低） */
+    fun hitsButton(x: Float, y: Float): Boolean {
+        for (c in controls) {
+            if ((c.kind == Kind.BUTTON && c.group != "DPAD") || c.kind == Kind.TRIGGER) {
+                if (c.rect.contains(x, y)) return true
+            }
+        }
+        return hitDpad(x, y) != null
+    }
 
     /** 调试用：所有控件中心（"KEY:x,y;KEY:x,y;…"），用来检查是不是都落在网格交叉点上 */
     fun dumpCenters(): String {

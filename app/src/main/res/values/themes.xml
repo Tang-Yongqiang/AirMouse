@@ -102,4 +102,17 @@
         <item name="android:focusable">true</item>
     </style>
 
+
+    <!-- 手柄模式的设置卡片：窗口从一开始就是全屏（windowIsFloating=false），
+         卡片靠 gravity 摆到右边。这样窗口位置不会在 show 之后再被改，
+         动画只推卡片，不会出现「先落中间再飘到右边」 -->
+    <style name="PadCardDialog" parent="ThemeOverlay.Material3.Dialog">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
 </resources>

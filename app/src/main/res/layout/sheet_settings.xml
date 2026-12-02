@@ -3,6 +3,7 @@
 <!-- 外面套一层 NestedScrollView：选项一多，底部抽屉最多只能占满屏，超出的部分必须能滚，
      否则最后几行（检查更新 / 全部重置）会被裁掉、永远点不到 -->
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/sheetScroll"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_panel"
@@ -36,6 +37,7 @@
         android:paddingBottom="4dp">
 
         <TextView
+            android:id="@+id/sheetTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -56,10 +58,12 @@
 
     <!-- ============ 输入 ============ -->
     <TextView
+        android:id="@+id/headerInput"
         style="@style/AirSection"
         android:text="输入" />
 
     <LinearLayout
+        android:id="@+id/rowFling"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="20dp"
@@ -127,6 +131,7 @@
 
     <!-- ============ 音频 ============ -->
     <TextView
+        android:id="@+id/headerAudio"
         style="@style/AirSection"
         android:layout_marginTop="16dp"
         android:text="音频" />
@@ -273,8 +278,222 @@
             android:textSize="14sp" />
     </LinearLayout>
 
+    <!-- ============ 手柄 ============ -->
+    <TextView
+        style="@style/AirSection"
+        android:layout_marginTop="16dp"
+        android:text="手柄" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="20dp"
+        android:background="@drawable/bg_key"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="12dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="按键震动"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="按 A/B/X/Y、十字键、扳机、L3/R3 时手机震一下"
+                android:textColor="@color/text_dim"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/chipHaptic0"
+            style="@style/AirChipSmall"
+            android:text="关" />
+
+        <TextView
+            android:id="@+id/chipHaptic1"
+            style="@style/AirChipSmall"
+            android:text="开" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="20dp"
+        android:background="@drawable/bg_key"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="12dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="震动强度"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="按键反馈和游戏震动都按这个缩放"
+                android:textColor="@color/text_dim"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/chipStrength0"
+            style="@style/AirChipSmall"
+            android:text="弱" />
+
+        <TextView
+            android:id="@+id/chipStrength1"
+            style="@style/AirChipSmall"
+            android:text="中" />
+
+        <TextView
+            android:id="@+id/chipStrength2"
+            style="@style/AirChipSmall"
+            android:text="强" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="20dp"
+        android:background="@drawable/bg_key"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="12dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="震动时长"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="按键反馈震多久（游戏里的震动不受影响）"
+                android:textColor="@color/text_dim"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/chipVibeMs0"
+            style="@style/AirChipSmall"
+            android:text="短" />
+
+        <TextView
+            android:id="@+id/chipVibeMs1"
+            style="@style/AirChipSmall"
+            android:text="中" />
+
+        <TextView
+            android:id="@+id/chipVibeMs2"
+            style="@style/AirChipSmall"
+            android:text="长" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="20dp"
+        android:background="@drawable/bg_key"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="12dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="L3 / R3 判定"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="摇杆按住不动多久算「按下」"
+                android:textColor="@color/text_dim"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/chipClickMs0"
+            style="@style/AirChipSmall"
+            android:text="快" />
+
+        <TextView
+            android:id="@+id/chipClickMs1"
+            style="@style/AirChipSmall"
+            android:text="标准" />
+
+        <TextView
+            android:id="@+id/chipClickMs2"
+            style="@style/AirChipSmall"
+            android:text="慢" />
+    </LinearLayout>
+
     <!-- ============ 其它 ============ -->
     <TextView
+        android:id="@+id/headerOther"
         style="@style/AirSection"
         android:layout_marginTop="16dp"
         android:text="其它" />

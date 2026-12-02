@@ -129,6 +129,26 @@ class Prefs(context: Context) {
         get() = sp.getString("padLayout", "") ?: ""
         set(v) = sp.edit().putString("padLayout", v).apply()
 
+    /** 手柄按键震动：按 A/B/X/Y、十字键、扳机、L3/R3 时震一下 */
+    var padHaptic: Boolean
+        get() = sp.getBoolean("padHaptic", true)
+        set(v) = sp.edit().putBoolean("padHaptic", v).apply()
+
+    /** 按键震动的时长（毫秒），短/中/长三档 */
+    var padHapticMs: Int
+        get() = sp.getInt("padHapticMs", 60)
+        set(v) = sp.edit().putInt("padHapticMs", v).apply()
+
+    /** 震动强度（0..255 的振幅），弱/中/强三档：按键反馈和游戏震动都按它缩放 */
+    var padVibeStrength: Int
+        get() = sp.getInt("padVibeStrength", 170)
+        set(v) = sp.edit().putInt("padVibeStrength", v).apply()
+
+    /** 摇杆按住不动多久算 L3/R3（毫秒），快/标准/慢三档 */
+    var padClickMs: Int
+        get() = sp.getInt("padClickMs", 500)
+        set(v) = sp.edit().putInt("padClickMs", v).apply()
+
     /**
      * 手机当电脑麦克风（音频通道，默认 47778）。
      * 关掉就把这条连接彻底断掉，不留后台录音。

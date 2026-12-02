@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 四角都圆的设置卡片：手柄模式（横屏）里设置是居中弹的卡片，不是贴底的抽屉 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="18dp" />
+    <solid android:color="@color/panel_bg" />
+    <stroke
+        android:width="1dp"
+        android:color="@color/panel_stroke" />
+</shape>

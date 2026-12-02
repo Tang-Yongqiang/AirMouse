@@ -2,6 +2,42 @@
 
 > 技术记录，给开发/维护看。普通用户看到的说明在 `update.json` 的 `notes` 里（发版时用 `publish.ps1 -TechNotesFile` 分开写）。
 
+## 1.1.22 · 2026-12-03（电脑端 1.1.11）
+
+**用户可见**
+- · 手柄模式顶部多了个胶囊：布局 / 设置 / 退出都收进去，点一下展开，手一碰手柄层就自动收起
+- · 手柄设置改成横屏里靠右的卡片，只留手柄相关的项
+- · 新增四个手柄参数：按键震动开关、震动强度、震动时长、L3/R3 判定时长，切参数会立刻震一下试手感
+- · 手柄模式现在也分深色 / 浅色，跟着「外观」走
+- · 全部重置会把手柄参数恢复默认，但你调好的布局会留着
+
+**技术细节**
+- ## 手柄层顶部胶囊
+- - 屏幕顶部中央一个 `LinearLayout`（`bg_pad_menu` 圆角 24dp + `#33FFFFFF`），平时只显示 `padMenuToggle`（`ic_pad_menu`，三个点）。
+- - 点开时 `padMenuPanel` 从 GONE 变 VISIBLE，`pivotX=0` 做 `scaleX 0.55→1` + `alpha 0→1`，180ms DecelerateInterpolator；同时 toggle 旋转 90°，「⋯」变「⋮」。收起是 140ms 反向，结束再置 GONE。
+- - 三个功能按钮沿用原有 id：`padEdit`（布局，编辑态换 `ic_pad_done`）、`padSettings`（设置）、`padExit`（退出）；编辑态时 `padReset`（重置布局）也会插进来。
+- - 点任一功能先 `collapsePadMenu()` 再执行；`GamepadView.onAnyTouch`（新增，ACTION_DOWN 时回调）让手指一落到手柄层就收起；`applyPadUi(false)` 里也收一次。
+- ## 手柄设置面板
+- - 手柄模式不再用 `BottomSheetDialog`，改用 `Dialog(this, R.style.PadCardDialog)`：`windowIsFloating=false` + `windowFullscreen=true` + 透明窗口背景 + 关 dim，窗口从创建起就是整屏，`show()` 之后不再改尺寸/位置（之前用 `setLayout` 改窗口导致「先出现再飘」）。
+- - 卡片是 `FrameLayout` 里的一个 `LinearLayout`：420dp × 屏高 86%，`gravity=END|CENTER_VERTICAL`，`marginEnd=24dp`，背景 `bg_card_panel`。
+- - 进/出场是自己推 View：show 前 `translationX=屏宽`，`onShow` 里按实际宽度重设后 `animate().translationX(0)` 220ms；关闭 180ms 滑出后再 `dismiss()`，返回键也走同一条。
+- - 面板里隐藏了输入/音频/使用说明/诊断/检查更新/重置这些非手柄项（`headerInput`、`rowFling`、`headerAudio`、`rowAudioMic/Media/Priority`、`rowHelp`、`rowDiag`、`rowUpdate`、`rowReset`），标题改「手柄设置」。
+- ## 手柄四参数
+- - `Prefs`：`padHaptic`(true)、`padVibeStrength`(170)、`padHapticMs`(60)、`padClickMs`(500)；键名同名。
+- - `pulseVibe()` 走 `createWaveform(longArrayOf(0, ms), intArrayOf(0, strength), -1)` —— 这台 HyperOS 上 `createOneShot()` 会被振动服务静默丢弃（`ignored_for_settings`）。
+- - 游戏震动强度按 `padVibeStrength/255` 缩放：`strength = (60 + amp*195/255) * scale`。
+- - `GamepadView.setClickDelay(ms)` 控制「按住不动多久算 L3/R3」，夹 150..2000。
+- - 切换 震动开关/强度/时长 时，回调里直接 `pulseVibe()` 试震；判定时长不震。
+- ## 深/浅色
+- - `GamepadView.light`：`idleFill/idleStroke/inkColor/inkSoft/dividerColor/gridColor/dashColor` 都改成按 `light` 取值的 getter；`accent`/`hotFill`/`hotStroke` 不变。
+- - `applyPadUi()` 里按 `padIsLight()` 设 `padView.light`、`padLayer` 底色（`0xFFF1F4F8` / `0xFF12161C`）、窗口底色、chip 背景与文字色。
+- - 手柄模式切「外观」只调 `applyPadUi()` 不 `recreate()`，避免转屏重建把虚拟手柄拔掉。
+- ## 重置语义
+- - `doReset()` 把 `padHaptic/padVibeStrength/padHapticMs/padClickMs` 恢复默认并 `padView.setClickDelay(...)`，**不清 `padLayout`**；确认弹窗文案同步改了。
+- ## 其他
+- - `NetInput.onServerVibration` 的 0/0 不再丢弃（马达停了要能把手机震动取消）。
+- - 调试开关：`--ez padmenu`、`--ei appearance`、`--ei clickms`、`--ei vibems`、`--ei strength`、`--ez doreset`、`--ez dumplayout`、`--ez layoutedit/clickms`。
+
 ## 1.1.21 · 2026-11-14（电脑端 1.1.11）
 
 **用户可见**

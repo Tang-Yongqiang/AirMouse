@@ -1,19 +1,19 @@
 {
     "proto":  1,
-    "versionCode":  80,
-    "versionName":  "1.1.21",
-    "url":  "https://cdn.jsdelivr.net/gh/Tang-Yongqiang/AirMouse@main/releases/app-v1.1.21/AirMouse-1.1.21.apk",
+    "versionCode":  81,
+    "versionName":  "1.1.22",
+    "url":  "https://cdn.jsdelivr.net/gh/Tang-Yongqiang/AirMouse@main/releases/app-v1.1.22/AirMouse-1.1.22.apk",
     "exe":  "https://cdn.jsdelivr.net/gh/Tang-Yongqiang/AirMouse@main/releases/server-v1.1.11/AirMouseServer-v1.1.11.zip",
     "apk":  {
-                "versionCode":  80,
-                "versionName":  "1.1.21",
-                "url":  "https://cdn.jsdelivr.net/gh/Tang-Yongqiang/AirMouse@main/releases/app-v1.1.21/AirMouse-1.1.21.apk",
-                "notes":  "· 修好设置页底部几个选项被裁掉的问题：设置现在可以上下滑动，「检查更新」「全部重置」都能看到也能点到了"
+                "versionCode":  81,
+                "versionName":  "1.1.22",
+                "url":  "https://cdn.jsdelivr.net/gh/Tang-Yongqiang/AirMouse@main/releases/app-v1.1.22/AirMouse-1.1.22.apk",
+                "notes":  "· 手柄模式顶部多了个胶囊：布局 / 设置 / 退出都收进去，点一下展开，手一碰手柄层就自动收起\n· 手柄设置改成横屏里靠右的卡片，只留手柄相关的项\n· 新增四个手柄参数：按键震动开关、震动强度、震动时长、L3/R3 判定时长，切参数会立刻震一下试手感\n· 手柄模式现在也分深色 / 浅色，跟着「外观」走\n· 全部重置会把手柄参数恢复默认，但你调好的布局会留着"
             },
     "server":  {
                    "version":  "1.1.11",
                    "url":  "https://cdn.jsdelivr.net/gh/Tang-Yongqiang/AirMouse@main/releases/server-v1.1.11/AirMouseServer-v1.1.11.zip",
-                   "notes":  "· 新增虚拟 Xbox 手柄与音频通道（手机当麦克风、电脑声音外放）\n· 安装包自动装齐 VB-Cable、ViGEmBus，装过的会跳过\n· 修好电脑声音越放越延迟",
+                   "notes":  "· 电脑端这版没有改动，和 1.1.10 之后的版本功能一致",
                    "minForApk":  ""
                },
     "history":  [
@@ -71,8 +71,13 @@
                         "versionCode":  80,
                         "versionName":  "1.1.21",
                         "notes":  "· 修好设置页底部几个选项被裁掉的问题：设置现在可以上下滑动，「检查更新」「全部重置」都能看到也能点到了"
+                    },
+                    {
+                        "versionCode":  81,
+                        "versionName":  "1.1.22",
+                        "notes":  "· 手柄模式顶部多了个胶囊：布局 / 设置 / 退出都收进去，点一下展开，手一碰手柄层就自动收起\n· 手柄设置改成横屏里靠右的卡片，只留手柄相关的项\n· 新增四个手柄参数：按键震动开关、震动强度、震动时长、L3/R3 判定时长，切参数会立刻震一下试手感\n· 手柄模式现在也分深色 / 浅色，跟着「外观」走\n· 全部重置会把手柄参数恢复默认，但你调好的布局会留着"
                     }
                 ],
-    "notes":  "· 修好设置页底部几个选项被裁掉的问题：设置现在可以上下滑动，「检查更新」「全部重置」都能看到也能点到了",
-    "publishedAt":  "2026-11-14"
+    "notes":  "· 手柄模式顶部多了个胶囊：布局 / 设置 / 退出都收进去，点一下展开，手一碰手柄层就自动收起\n· 手柄设置改成横屏里靠右的卡片，只留手柄相关的项\n· 新增四个手柄参数：按键震动开关、震动强度、震动时长、L3/R3 判定时长，切参数会立刻震一下试手感\n· 手柄模式现在也分深色 / 浅色，跟着「外观」走\n· 全部重置会把手柄参数恢复默认，但你调好的布局会留着",
+    "publishedAt":  "2026-12-03"
 }

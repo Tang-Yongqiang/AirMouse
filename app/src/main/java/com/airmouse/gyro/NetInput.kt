@@ -344,7 +344,7 @@ class NetInput : InputSink {
     private fun onServerVibration(o: org.json.JSONObject) {
         val large = o.optInt("large", 0).coerceIn(0, 255)
         val small = o.optInt("small", 0).coerceIn(0, 255)
-        if (large == 0 && small == 0) return
+        // 0/0 也要往下传：那是「马达停了」，界面要据此把震动取消掉
         onVibration?.invoke(large, small)
     }
 

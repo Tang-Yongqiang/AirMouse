@@ -12,6 +12,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -22,6 +23,8 @@ import android.util.Log
 import android.os.Looper
 import android.provider.Settings
 import android.view.MotionEvent
+import android.app.Dialog
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -128,8 +131,10 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
     private lateinit var padLayer: android.widget.FrameLayout
     private lateinit var padView: GamepadView
     private lateinit var padExit: View
-    private lateinit var padEdit: android.widget.TextView
+    private lateinit var padEdit: android.widget.ImageView
     private lateinit var padReset: View
+    private lateinit var padMenuToggle: android.widget.ImageView
+    private lateinit var padMenuPanel: android.widget.LinearLayout
     private lateinit var padSizeBar: View
     private lateinit var padSizeSeek: SeekBar
     private lateinit var padSizeLabel: android.widget.TextView
@@ -177,7 +182,12 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
                 Diag.warn("PAD", "listener 被拦下：enabled=$enabled mode=$mode")
             }
         }
+        padView.onStickClick = { main.post { pulseVibe() } }
+        padView.onButtonPress = { main.post { pulseVibe() } }
+        padView.onAnyTouch = { main.post { collapsePadMenu() } }
+        padView.setClickDelay(prefs.padClickMs)
         padExit.setOnClickListener {
+            collapsePadMenu()
             Diag.log("PAD", "点到「退出」")
             exitPadMode()
         }
@@ -190,11 +200,28 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
         padSizeLabel = findViewById(R.id.padSizeLabel)
         padView.importLayout(prefs.padLayout)
         padView.onLayoutChanged = { s -> prefs.padLayout = s }
-        padEdit.setOnClickListener { setPadEditMode(!padView.editMode) }
+        padEdit.setOnClickListener {
+            collapsePadMenu()
+            setPadEditMode(!padView.editMode)
+        }
+        // 顶部胶囊：平时只露一个「⋯」，点一下才展开 布局 / 设置 / 退出
+        padMenuPanel = findViewById(R.id.padMenuPanel)
+        padMenuToggle = findViewById(R.id.padMenuToggle)
+        padMenuToggle.setOnClickListener { togglePadMenu(padMenuPanel.visibility != View.VISIBLE) }
+        findViewById<View>(R.id.padSettings).setOnClickListener {
+            collapsePadMenu()
+            if (padView.editMode) setPadEditMode(false)
+            showSettings()
+        }
         padReset.setOnClickListener {
+            collapsePadMenu()
             padView.resetLayout()
             padSizeBar.visibility = View.GONE
             toast("已恢复默认布局")
+        }
+        // 调试用：--ez padmenu true 直接把顶部胶囊展开（HyperOS 拦注入点击）
+        if (intent?.getBooleanExtra("padmenu", false) == true) {
+            main.postDelayed({ togglePadMenu(true) }, 1500)
         }
 
         // 点中某个控件 → 显示滑条并把当前倍数摆上去；点空白 → 收起来
@@ -315,6 +342,30 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
         // 调试用：--ez dpadsim true 按住十字键的右臂，验整块十字的命中判定和高亮
         if (intent?.getBooleanExtra("dpadsim", false) == true) {
             main.postDelayed({ simulateDpadRight() }, 2500)
+        }
+        // 调试用：--ei appearance 0|1|2 直接定外观（0 跟随系统 / 1 浅色 / 2 深色），
+        // 用来验手柄层的浅色配色
+        val dbgApp = intent?.getIntExtra("appearance", -1) ?: -1
+        if (dbgApp in 0..2) prefs.appearance = dbgApp
+
+        // 调试用：--ei clickms 300 / --ei vibems 150 直接改这两个参数（省得点设置）
+        val dbgClick = intent?.getIntExtra("clickms", 0) ?: 0
+        if (dbgClick > 0) { prefs.padClickMs = dbgClick; padView.setClickDelay(dbgClick) }
+        val dbgVibe = intent?.getIntExtra("vibems", 0) ?: 0
+        if (dbgVibe > 0) prefs.padHapticMs = dbgVibe
+        val dbgStrength = intent?.getIntExtra("strength", 0) ?: 0
+        if (dbgStrength > 0) prefs.padVibeStrength = dbgStrength.coerceIn(1, 255)
+        // 调试用：--ez doreset true 跑一遍「全部重置」，省得手点
+        if (intent?.getBooleanExtra("doreset", false) == true) main.postDelayed({ doReset() }, 1200)
+        // 调试用：--ez vibepreview true 用当前参数震一下（等同设置里换档）
+        if (intent?.getBooleanExtra("vibepreview", false) == true) main.postDelayed({ pulseVibe() }, 2500)
+
+        // 调试用：--ez clicksim true 按住左摇杆不动，验「500ms 不动 = L3」这条路；
+        // --es clicksim R 按右半屏（验 R3）
+        val clickStr = intent?.getStringExtra("clicksim")
+        val clickFlag = intent?.getBooleanExtra("clicksim", false) == true
+        if (clickFlag || clickStr != null) {
+            main.postDelayed({ simulateStickHold(right = clickStr.equals("R", true)) }, 2500)
         }
         // 调试用：--ez dumplayout true 把当前手柄布局打到 logcat（用来把手上调好的布局固化成默认值）
         if (intent?.getBooleanExtra("dumplayout", false) == true) {
@@ -1058,17 +1109,43 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
      * 不交还的话用户会卡在横屏里回不去（这个坑其它 App 上很多人都踩过）。
      * 注意这里只改「要不要显示」，真正的连接是 [applyMode] 里走 WiFi 那条分支建的。
      */
+    /**
+     * 手柄层现在该用浅色还是深色。
+     * 跟「外观」保持一致：显式选了浅色/深色就照办，「跟随系统」看当前的夜间模式。
+     */
+    private fun padIsLight(): Boolean = when (prefs.appearance) {
+        Prefs.APPEARANCE_LIGHT -> true
+        Prefs.APPEARANCE_DARK -> false
+        else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
+            Configuration.UI_MODE_NIGHT_YES
+    }
+
     private fun applyPadUi() {
         val on = enabled && mode == Prefs.MODE_PAD
         padLayer.visibility = if (on) View.VISIBLE else View.GONE
         // 手柄层盖住之后，底下那套鼠标界面就该歇着：一是别透出来看着脏，二是省一次整屏重绘
         findViewById<View>(R.id.content).visibility = if (on) View.GONE else View.VISIBLE
 
+        // 手柄层的配色跟着「外观」走（深色 / 浅色），底色在代码里设，别写死在布局里
+        val padLight = padIsLight()
+        padView.light = padLight
+        val padBg = if (padLight) 0xFFF1F4F8.toInt() else 0xFF12161C.toInt()
+        padLayer.setBackgroundColor(padBg)
+        // 上面那几个 chip 原来是写死的白字白底，浅色下会糊成一片，跟着一起换
+        val chipBg = if (padLight) 0x1A000000 else 0x33FFFFFF
+        val chipText = if (padLight) 0xE61A1A1A.toInt() else 0xCCFFFFFF.toInt()
+        for (id in intArrayOf(R.id.padEdit, R.id.padExit, R.id.padReset, R.id.padSettings)) {
+            val chip = findViewById<android.widget.ImageView>(id)
+            chip.setBackgroundColor(chipBg)
+            // 图标是白色矢量，浅色下要靠 tint 变深
+            chip.setColorFilter(chipText)
+        }
+
         // 手柄模式要真·全屏：隐藏状态栏/导航栏，并让内容铺到刘海下面。
         // 不这么做的话，系统栏和刘海那几条会留着窗口底色 —— 就是看到的白边。
         val ctl = WindowInsetsControllerCompat(window, window.decorView)
         if (on) {
-            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF12161C.toInt()))
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(padBg))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 window.attributes = window.attributes.apply {
                     layoutInDisplayCutoutMode =
@@ -1099,6 +1176,8 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
             padView.reset()
             // 顺手退出布局编辑态（会回调一次 onLayoutChanged，把当前布局存下来）
             if (padView.editMode) setPadEditMode(false)
+            // 顶部胶囊也收回去，下次进来是干净的
+            collapsePadMenu()
         }
     }
 
@@ -1110,9 +1189,37 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
      * 进出「布局」编辑态。编辑态里手柄不再发报文，只负责让你把控件拖到顺手的位置：
      * 单指拖动、双指捏合缩放，点「完成」保存到 Prefs（GamepadView 会回调 onLayoutChanged）。
      */
+    /**
+     * 顶部胶囊：收起时只露一个「⋯」，点一下向右展开 布局 / 设置 / 退出。
+     * 用 scaleX + alpha（pivotX=0 从左边长出来）做展开，不涉及布局重排，代价最小。
+     */
+    private fun togglePadMenu(open: Boolean) {
+        if (!::padMenuPanel.isInitialized) return
+        padMenuPanel.animate().cancel()
+        padMenuToggle.animate().cancel()
+        if (open) {
+            padMenuPanel.visibility = View.VISIBLE
+            padMenuPanel.pivotX = 0f
+            padMenuPanel.alpha = 0f
+            padMenuPanel.scaleX = 0.55f
+            padMenuPanel.animate().alpha(1f).scaleX(1f).setDuration(180L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            padMenuToggle.animate().rotation(90f).setDuration(180L).start()
+        } else {
+            padMenuPanel.animate().alpha(0f).scaleX(0.55f).setDuration(140L)
+                .withEndAction { padMenuPanel.visibility = View.GONE }.start()
+            padMenuToggle.animate().rotation(0f).setDuration(140L).start()
+        }
+    }
+
+    private fun collapsePadMenu() {
+        if (::padMenuPanel.isInitialized && padMenuPanel.visibility == View.VISIBLE) togglePadMenu(false)
+    }
+
     private fun setPadEditMode(on: Boolean) {
         padView.setEditMode(on)
-        padEdit.text = if (on) "完成" else "布局"
+        padEdit.setImageResource(if (on) R.drawable.ic_pad_done else R.drawable.ic_pad_layout)
+        padEdit.contentDescription = if (on) "完成布局" else "编辑布局"
         padReset.visibility = if (on) View.VISIBLE else View.GONE
         if (!on) padSizeBar.visibility = View.GONE
     }
@@ -1131,9 +1238,12 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
         val h = padView.height.toFloat()
         // 从摇杆的真实圆心开始（布局被改过、或被上次跟手挪走了都能对上）
         val info = padView.stickCenter().split(",")
-        val sx = info.getOrNull(0)?.toFloatOrNull() ?: (w * 0.155f)
-        val sy = info.getOrNull(1)?.toFloatOrNull() ?: (h * 0.32f)
+        var sx = info.getOrNull(0)?.toFloatOrNull() ?: (w * 0.155f)
+        var sy = info.getOrNull(1)?.toFloatOrNull() ?: (h * 0.32f)
         val sr = info.getOrNull(2)?.toFloatOrNull() ?: (h * 0.145f)
+        // 那个「圆心」可能正压在十字键之类的按钮上（按钮优先命中），
+        // 落到按钮上就换一块左半屏空地，保证测的是摇杆
+        if (padView.hitsButton(sx, sy)) { sx = w * 0.42f; sy = h * 0.85f }
         val tx = sx - sr * 1.9f
         val ty = sy - sr * 1.9f
         val downAt = SystemClock.uptimeMillis()
@@ -1289,6 +1399,31 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
      * 调试用：合成一次「右半屏触摸板」滑动 —— 在板子中间按下、往右拖 1.2 个半径，
      * 看电脑端 rx 有没有变成正数（顺便确认这块大区域确实归触摸板，没被别的控件抢走）。
      */
+    /**
+     * 调试用：按住左摇杆不动 1.2 秒（--ez clicksim true）——
+     * 手柄上没有单独 L3 键，靠「500ms 不动」当按下，这里验电脑端有没有收到 0x0040。
+     */
+    private fun simulateStickHold(right: Boolean = false) {
+        if (mode != Prefs.MODE_PAD || padView.width == 0) {
+            Diag.warn("PAD", "clicksim 跳过：mode=$mode width=" + padView.width)
+            return
+        }
+        // 挑半屏一块空地按（摇杆区域就是整半屏，但按钮会先被命中）
+        val cx = padView.width * (if (right) 0.90f else 0.42f)
+        val cy = padView.height * 0.85f
+        val downAt = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(downAt, downAt, MotionEvent.ACTION_DOWN, cx, cy, 0)
+        padView.dispatchTouchEvent(down)
+        down.recycle()
+        Diag.log("PAD", String.format(java.util.Locale.US, "clicksim 按住不动 (%.0f,%.0f)", cx, cy))
+        main.postDelayed({
+            val up = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, cx, cy, 0)
+            padView.dispatchTouchEvent(up)
+            up.recycle()
+            Diag.log("PAD", "clicksim 松手")
+        }, 3000)
+    }
+
     private fun simulatePadDrag() {
         if (mode != Prefs.MODE_PAD || padView.width == 0) {
             Diag.warn("PAD", "padsim2 跳过：mode=$mode width=" + padView.width)
@@ -1340,15 +1475,56 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
 
     private fun vibratePad(large: Int, small: Int) {
         val amp = maxOf(large, small)
-        if (amp <= 0) return
-        val v = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
-        if (!v.hasVibrator()) return
+        val v = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        if (v == null) { Diag.log("PAD", "震动：拿不到 Vibrator 服务"); return }
+        if (!v.hasVibrator()) { Diag.log("PAD", "震动：这台机器没有马达"); return }
+        if (amp <= 0) {
+            // 游戏把手柄震动关掉时电脑端会发一帧 0：这时要停，不然一直抖
+            v.cancel()
+            return
+        }
         val ms = 30L + amp * 90L / 255L
-        val strength = (60 + amp * 195 / 255).coerceIn(1, 255)
+        // 设置里的「震动强度」按比例缩放（255 = 原来的力度，不放大）
+        val scale = prefs.padVibeStrength / 255f
+        val strength = ((60 + amp * 195 / 255) * scale).toInt().coerceIn(1, 255)
+        // 游戏是「先把马达设成某个力度、过一会儿再归零」，不是一发一发的点击。
+        // 所以这里做成「按这个力度持续抖，直到收到 0」。中间留 60ms 缝，
+        // 不然持续不断的震动在某些机型上会糊成一个长震、手感像坏了。
+        val pattern = longArrayOf(0L, ms, 60L)
+        val amps = intArrayOf(0, strength, 0)
         try {
-            v.vibrate(VibrationEffect.createOneShot(ms, strength))
-        } catch (_: Exception) {
+            // 关键：不能落到「触摸震动」那一档。默认 usage 是 TOUCH，
+            // 系统里「触感反馈」一关，这类震动会被静默丢弃（dumpsys 里
+            // 记成 ignored_for_settings），表现就是「收到了但没震」。
+            v.vibrate(VibrationEffect.createWaveform(pattern, amps, 0), gameAttrs())
+        } catch (e: Exception) {
             // 有的机型震动器被系统占用会抛，这里吞掉：震不动不影响玩
+            Diag.log("PAD", "震动失败：" + e)
+        }
+    }
+
+    /** 手柄震动该走的「属性」：按游戏音效那一档算，不受「触摸震动」开关影响 */
+    private fun gameAttrs(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_GAME)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
+    /** 「按到了」的一下短震 —— 时长和开关都听设置，游戏震动不受影响 */
+    private fun pulseVibe() {
+        if (!prefs.padHaptic) return
+        val v = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        if (v == null) { Diag.warn("PAD", "pulseVibe：拿不到 Vibrator"); return }
+        if (!v.hasVibrator()) { Diag.warn("PAD", "pulseVibe：这台机器没有马达"); return }
+        try {
+            // 用 waveform 而不是 createOneShot：这台 HyperOS 上 createOneShot(ms, amp) 会被
+            // 振动服务静默丢掉（不抛异常、dumpsys 里连记录都没有），waveform 那条路是好的
+            val ms = prefs.padHapticMs.toLong()
+            v.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0L, ms), intArrayOf(0, prefs.padVibeStrength), -1),
+                gameAttrs()
+            )
+        } catch (e: Exception) {
+            Diag.warn("PAD", "pulseVibe 失败：" + e)
         }
     }
 
@@ -2204,20 +2380,98 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
      *  · 蓝牙配对  → 连接方式下拉里的「配对新电脑…」
      */
     private fun showSettings() {
-        val sheet = BottomSheetDialog(this)
+        // 手柄模式锁横屏，底部抽屉铺满整块屏只能看到两行半 —— 所以手柄模式换个形态：
+        // 居中的 420dp 圆角卡片；普通模式还是原来的底部抽屉。
+        val padMode = mode == Prefs.MODE_PAD
+        val sheet: Dialog = if (padMode) Dialog(this, R.style.PadCardDialog) else BottomSheetDialog(this)
         val v = layoutInflater.inflate(R.layout.sheet_settings, null)
-        sheet.setContentView(v)
+        if (padMode) v.setBackgroundResource(R.drawable.bg_card_panel)
+        // 手柄模式下只留跟手柄有关的：滚轮惯性（鼠标手势）、麦克风/电脑声音（鼠标那边在用）、
+        // 使用说明/诊断/更新/重置都跟手柄无关，整组藏掉；只留「手柄」和「外观」
+        if (padMode) {
+            val hide = intArrayOf(
+                R.id.headerInput, R.id.rowFling,
+                R.id.headerAudio, R.id.rowAudioMic, R.id.rowAudioMedia, R.id.rowAudioPriority,
+                R.id.rowHelp, R.id.rowDiag, R.id.rowUpdate, R.id.rowReset
+            )
+            for (id in hide) v.findViewById<View>(id).visibility = View.GONE
+            v.findViewById<android.widget.TextView>(R.id.sheetTitle).text = "手柄设置"
+        }
+        if (padMode) {
+            // 窗口铺满整屏、卡片自己靠右摆 —— 窗口位置从出现到消失都不再变化，
+            // 动画只推卡片本身，就不会再出现「先落在中间、再飘到右边」。
+            val dm = resources.displayMetrics
+            val box = FrameLayout(this)
+            val lp = FrameLayout.LayoutParams(
+                (420 * dm.density).toInt(),
+                (dm.heightPixels * 0.86f).toInt()
+            )
+            lp.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            lp.marginEnd = (24 * dm.density).toInt()
+            box.addView(v, lp)
+            // show 之前就先把它推到屏幕外面，避免第一帧在「最终位置」闪一下再滑回来
+            v.translationX = dm.widthPixels.toFloat()
+            sheet.setContentView(box)
+        } else {
+            sheet.setContentView(v)
+        }
+        // 窗口尺寸必须放 onShow 里设：Dialog.show() 会用主题里的 WRAP_CONTENT 再盖一次，
+        // 在 show 之前设好的宽高会被冲掉（第一次就踩了，卡片被压成一根竖条）
         sheet.setOnShowListener {
-            val bottom: View? = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet)
-            if (bottom != null) {
-                bottom.setBackgroundColor(Color.TRANSPARENT)
-                val beh: BottomSheetBehavior<View> = BottomSheetBehavior.from(bottom)
-                beh.state = BottomSheetBehavior.STATE_EXPANDED
-                beh.skipCollapsed = true
+            val w = sheet.window
+            if (padMode && w != null) {
+                // 全屏由主题（PadCardDialog）保证，这里不要再改窗口尺寸，
+                // 否则 windows 会重新布局，卡片就被「拽」着走一下
+                // 对话框窗口也要藏系统栏，否则状态栏会从手柄层上面冒出来压住「布局 / 退出」
+                val ctl = WindowInsetsControllerCompat(w, w.decorView)
+                ctl.hide(WindowInsetsCompat.Type.systemBars())
+                ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                // 卡片从屏幕右侧外滑进来（只动卡片，窗口不动）
+                v.post {
+                    v.findViewById<androidx.core.widget.NestedScrollView>(R.id.sheetScroll)?.scrollTo(0, 0)
+                    val from = if (v.width > 0) v.width.toFloat() else (420 * resources.displayMetrics.density)
+                    v.translationX = from
+                    v.animate().translationX(0f)
+                        .setDuration(220)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator())
+                        .start()
+                }
+            }
+            if (sheet is BottomSheetDialog) {
+                val bottom: View? = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet)
+                if (bottom != null) {
+                    bottom.setBackgroundColor(Color.TRANSPARENT)
+                    val beh: BottomSheetBehavior<View> = BottomSheetBehavior.from(bottom)
+                    beh.state = BottomSheetBehavior.STATE_EXPANDED
+                    beh.skipCollapsed = true
+                }
             }
         }
 
-        v.findViewById<View>(R.id.sheetClose).setOnClickListener { sheet.dismiss() }
+        // 关的时候统一走这个：卡片往右滑出去，滑完再 dismiss
+        fun closeSheet() {
+            if (!padMode) {
+                sheet.dismiss()
+                return
+            }
+            // 卡片往右滑出去，滑完再 dismiss
+            val from = if (v.width > 0) v.width.toFloat() else (420 * resources.displayMetrics.density)
+            v.animate().translationX(from)
+                .setDuration(180)
+                .setInterpolator(android.view.animation.AccelerateInterpolator())
+                .withEndAction { sheet.dismiss() }
+                .start()
+        }
+        v.findViewById<View>(R.id.sheetClose).setOnClickListener { closeSheet() }
+        // 返回键也走同一条路（不然返回是直接消失，和关闭按钮不一致）
+        sheet.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
+                closeSheet()
+                true
+            } else {
+                false
+            }
+        }
 
         // 滚轮惯性：四档分段，点到哪档就是哪档，不再「点一下换下一档」
         val chipIds = intArrayOf(R.id.chipFling0, R.id.chipFling1, R.id.chipFling2, R.id.chipFling3)
@@ -2298,10 +2552,17 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
             // 点一下换下一档：跟随系统 -> 浅色 -> 深色 -> 跟随系统
             val next = (prefs.appearance + 1) % 3
             prefs.appearance = next
-            applyAppearance()
-            // 只调 setDefaultNightMode 有时不会重建当前 Activity（实测 ColorOS 就不重建），
-            // 手动 recreate 一次，立刻见效
-            recreate()
+            if (mode == Prefs.MODE_PAD) {
+                // 手柄模式里重建 Activity 会断一次手柄（电脑端会看到手柄拔插），
+                // 所以这里就地换色；主题本身等下次启动再生效。
+                applyPadUi()
+                paintAppearance()
+            } else {
+                applyAppearance()
+                // 只调 setDefaultNightMode 有时不会重建当前 Activity（实测 ColorOS 就不重建），
+                // 手动 recreate 一次，立刻见效
+                recreate()
+            }
             toast("外观：" + Prefs.APPEARANCE_NAMES[next])
         }
         // 音频：麦克风 / 电脑声音。开着的时候点一下就是关，状态直接写在这两行右边
@@ -2341,6 +2602,77 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
             paintPriority()
             toast(if (prefs.audioMicPriority) "开麦时电脑声音会暂停" else "开麦时也会外放（可能有回声，建议戴耳机）")
         }
+
+        // 手柄：按键震动开关 / 震动时长 / L3·R3 判定时长 —— 三组都是「点哪档就是哪档」
+        val hapticChips = intArrayOf(R.id.chipHaptic0, R.id.chipHaptic1)
+        val strengthChips = intArrayOf(R.id.chipStrength0, R.id.chipStrength1, R.id.chipStrength2)
+        val vibeMsChips = intArrayOf(R.id.chipVibeMs0, R.id.chipVibeMs1, R.id.chipVibeMs2)
+        val clickMsChips = intArrayOf(R.id.chipClickMs0, R.id.chipClickMs1, R.id.chipClickMs2)
+        val strengthValues = intArrayOf(100, 170, 255)
+        val vibeMsValues = intArrayOf(30, 60, 150)
+        val clickMsValues = intArrayOf(300, 500, 800)
+
+        fun paintGroup(ids: IntArray, selected: Int) {
+            ids.forEachIndexed { i, id ->
+                val c = v.findViewById<TextView>(id)
+                val on = i == selected
+                c.setBackgroundResource(if (on) R.drawable.bg_key_on else R.drawable.bg_key)
+                c.setTextColor(if (on) accent else dim)
+            }
+        }
+        fun idxOf(values: IntArray, value: Int) = values.indexOf(value).let { if (it < 0) 1 else it }
+        fun paintGamepad() {
+            // 每次打开设置都从 Prefs 现读一遍，所以关掉再进、甚至杀进程重开都是上次的值
+            Diag.log("PAD", "设置页读手柄参数：震动=" + prefs.padHaptic +
+                " 强度=" + prefs.padVibeStrength + " 时长=" + prefs.padHapticMs +
+                " 判定=" + prefs.padClickMs)
+            paintGroup(hapticChips, if (prefs.padHaptic) 1 else 0)
+            paintGroup(strengthChips, idxOf(strengthValues, prefs.padVibeStrength))
+            paintGroup(vibeMsChips, idxOf(vibeMsValues, prefs.padHapticMs))
+            paintGroup(clickMsChips, idxOf(clickMsValues, prefs.padClickMs))
+        }
+        hapticChips.forEachIndexed { i, id ->
+            v.findViewById<TextView>(id).setOnClickListener {
+                val on = i == 1
+                if (prefs.padHaptic != on) {
+                    prefs.padHaptic = on
+                    paintGamepad()
+                    toast(if (on) "按手柄键时会震一下" else "按键震动已关")
+                    if (on) pulseVibe()   // 打开时马上震一下，先让人感受到
+                }
+            }
+        }
+        strengthChips.forEachIndexed { i, id ->
+            v.findViewById<TextView>(id).setOnClickListener {
+                if (prefs.padVibeStrength != strengthValues[i]) {
+                    prefs.padVibeStrength = strengthValues[i]
+                    paintGamepad()
+                    toast("震动强度：" + arrayOf("弱", "中", "强")[i])
+                    pulseVibe()           // 换档就按当前强度震一下
+                }
+            }
+        }
+        vibeMsChips.forEachIndexed { i, id ->
+            v.findViewById<TextView>(id).setOnClickListener {
+                if (prefs.padHapticMs != vibeMsValues[i]) {
+                    prefs.padHapticMs = vibeMsValues[i]
+                    paintGamepad()
+                    toast("按键震动 " + vibeMsValues[i] + "ms")
+                    pulseVibe()           // 换档就按当前时长震一下
+                }
+            }
+        }
+        clickMsChips.forEachIndexed { i, id ->
+            v.findViewById<TextView>(id).setOnClickListener {
+                if (prefs.padClickMs != clickMsValues[i]) {
+                    prefs.padClickMs = clickMsValues[i]
+                    padView.setClickDelay(prefs.padClickMs)
+                    paintGamepad()
+                    toast("摇杆按住 " + clickMsValues[i] + "ms 算按下")
+                }
+            }
+        }
+        paintGamepad()
 
         v.findViewById<View>(R.id.rowReset).setOnClickListener {
             sheet.dismiss()
@@ -2444,8 +2776,9 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
     private fun confirmReset() {
         showSheet(
             title = "全部重置",
-            message = "会清掉电脑 IP、灵敏度、滚轮惯性、打字方式等全部偏好，" +
-                "连接方式回到「蓝牙」，并关掉顶部的启用开关（不再自动重连）。应用本身不会被卸载。",
+            message = "会清掉电脑 IP、灵敏度、滚轮惯性、打字方式、手柄震动参数等偏好，" +
+                "连接方式回到「蓝牙」，并关掉顶部的启用开关（不再自动重连）。" +
+                "手柄布局不会被清掉。应用本身不会被卸载。",
             ok = "重置",
             onOk = { doReset() }
         )
@@ -2466,7 +2799,14 @@ class MainActivity : AppCompatActivity(), HidInput.Listener, NetInput.Listener {
         prefs.flingLevel = Prefs.FLING_MID
         prefs.typingMode = Prefs.TYPE_KEYS
 
-        // 3) 同步内存里那份连接参数
+        // 3) 手柄的四个参数回默认值；手柄布局留着 —— 那是用户自己一格格摆出来的
+        prefs.padHaptic = true
+        prefs.padVibeStrength = 170
+        prefs.padHapticMs = 60
+        prefs.padClickMs = 500
+        padView.setClickDelay(prefs.padClickMs)
+
+        // 4) 同步内存里那份连接参数
         mode = Prefs.MODE_BT
         net.host = ""
         net.hosts = emptyList()

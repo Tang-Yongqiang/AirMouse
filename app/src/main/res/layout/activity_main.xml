@@ -287,53 +287,71 @@
             android:layout_marginBottom="6dp" />
 
         <LinearLayout
+            android:id="@+id/padMenu"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="top|start"
-            android:layout_margin="8dp"
-            android:orientation="horizontal">
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_pad_menu"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="4dp"
+            android:paddingBottom="4dp">
 
-            <TextView
-                android:id="@+id/padReset"
+            <ImageView
+                android:id="@+id/padMenuToggle"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:padding="10dp"
+                android:contentDescription="手柄菜单"
+                android:src="@drawable/ic_pad_menu" />
+
+            <LinearLayout
+                android:id="@+id/padMenuPanel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
-                android:background="#33FFFFFF"
-                android:paddingStart="14dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="8dp"
-                android:text="重置"
-                android:textColor="#CCFFFFFF"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:orientation="horizontal"
+                android:visibility="gone">
 
-            <TextView
-                android:id="@+id/padEdit"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
-                android:background="#33FFFFFF"
-                android:paddingStart="14dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="8dp"
-                android:text="布局"
-                android:textColor="#CCFFFFFF"
-                android:textSize="12sp" />
+                <ImageView
+                    android:id="@+id/padReset"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="4dp"
+                    android:contentDescription="重置布局"
+                    android:padding="10dp"
+                    android:visibility="gone"
+                    android:src="@drawable/ic_pad_layout" />
 
-            <TextView
-                android:id="@+id/padExit"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="#33FFFFFF"
-                android:paddingStart="14dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="8dp"
-                android:text="退出"
-                android:textColor="#CCFFFFFF"
-                android:textSize="12sp" />
+                <ImageView
+                    android:id="@+id/padEdit"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="4dp"
+                    android:contentDescription="编辑布局"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_pad_layout" />
+
+                <ImageView
+                    android:id="@+id/padSettings"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="4dp"
+                    android:contentDescription="手柄设置"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_pad_settings" />
+
+                <ImageView
+                    android:id="@+id/padExit"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="4dp"
+                    android:contentDescription="退出手柄模式"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_pad_exit" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- 编辑态：选中某个按键后，底部中央出现大小滑条（捏合缩放不好对准，改成滑条） -->
